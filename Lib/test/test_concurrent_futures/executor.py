@@ -255,6 +255,39 @@ class ExecutorTest:
         )
 
     @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_map_buffersize_when_executor_is_shutdown(self):
+        ints = iter(range(10))
+        buffersize = 2
+        res = self.executor.map(str, ints, buffersize=buffersize)
+        assert next(res) == "0"
+        self.executor.shutdown(wait=True)
+        assert next(res) == "1"
+        assert next(res) == "2"
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "cannot schedule new futures after shutdown",
+        ):
+            next(res)
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
+    def test_map_buffersize_when_executor_is_destroyed(self):
+        ints = iter(range(10))
+        buffersize = 2
+        executor = self.executor_type(max_workers=1)
+        res = executor.map(str, ints, buffersize=buffersize)
+        assert next(res) == "0"
+        del executor
+        assert next(res) == "1"
+        assert next(res) == "2"
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "cannot schedule new futures after executor deallocation",
+        ):
+            next(res)
+
+
+
+    @warnings_helper.ignore_fork_in_thread_deprecation_warnings()
     def test_shutdown_race_issue12456(self):
         # Issue #12456: race condition at shutdown where trying to post a
         # sentinel in the call queue blocks (the queue is full while processes

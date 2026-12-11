@@ -668,22 +668,38 @@ class Executor(object):
         # Yield must be hidden in closure so that the futures are submitted
         # before the first iterator value is required.
         def result_iterator():
+            executor_exc = None
             try:
                 # reverse to keep finishing order
                 fs.reverse()
                 while fs:
                     if (
                         buffersize
-                        and (executor := executor_weakref())
+                        and executor_exc is None
                         and (args := next(zipped_iterables, None))
                     ):
-                        fs.appendleft(executor.submit(fn, *args))
+                        executor = executor_weakref()
+                        if executor is None:
+                            executor_exc = RuntimeError(
+                                'cannot schedule new futures '
+                                'after executor deallocation'
+                            )
+                            continue
+                        try:
+                            fs.appendleft(executor.submit(fn, *args))
+                        except RuntimeError as exc:
+                            executor_exc = exc
+                        finally:
+                            del executor
                     # Careful not to keep a reference to the popped future
                     if timeout is None:
                         yield _result_or_cancel(fs.pop())
                     else:
                         yield _result_or_cancel(fs.pop(), end_time - time.monotonic())
+                if executor_exc:
+                    raise executor_exc
             finally:
+                del executor_exc
                 for future in fs:
                     future.cancel()
         return result_iterator()
